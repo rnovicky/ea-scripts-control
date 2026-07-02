@@ -1,0 +1,22 @@
+# Per-folder config with real DB credentials -- never commit this.
+ea-scripts-config.ini
+
+# Local sync-state SQLite file (created automatically per project folder).
+ea_sync.db
+
+# Scratch / personal folder -- may contain real credentials and sample data.
+_archive/
+
+# Python build artifacts.
+__pycache__/
+*.pyc
+build/
+dist/
+*.egg-info/
+
+# Virtual environments.
+.venv/
+venv/
+
+# Local Claude Code tooling/settings -- not part of the project.
+.claude/
