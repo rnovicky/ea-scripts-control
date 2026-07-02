@@ -63,6 +63,29 @@ def test_version_works_without_config_file(runner: CliRunner, tmp_path: Path):
     assert result.exit_code == 0
 
 
+@pytest.mark.parametrize('args', [
+    ['group', 'list', '--help'],
+    ['group', 'create', '--help'],
+    ['script', 'push', '--help'],
+    ['sync', 'push', '--help'],
+    ['sync', 'pull', '--help'],
+    ['sync', 'status', '--help'],
+])
+def test_subcommand_help_works_without_config_file(runner: CliRunner, tmp_path: Path, args):
+    """
+    Regression test: the config-file check used to run eagerly in the root
+    group callback, which executes before Click even resolves --help on a
+    subcommand. So 'sync push --help' failed with "config not found" even
+    though it never touches the database. The check is now deferred into
+    AppContext.db/local_db, so only commands that actually need the DB
+    trigger it.
+    """
+    missing = str(tmp_path / "nope.ini")
+    result = runner.invoke(cli, ['--config', missing, *args])
+    assert result.exit_code == 0
+    assert 'not found' not in result.output
+
+
 # ── group commands ───────────────────────────────────────────────────────────
 
 def test_group_list_empty(runner, cli_env):

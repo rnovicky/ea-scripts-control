@@ -119,16 +119,30 @@ Run `pytest -q` before every commit that touches `ea_scripts/`.
 
 ## P1 — Should do soon after go-live
 
-### 6. Documentation drift has no automated guard
-The `--help` text (in `cli.py` docstrings) and `README.md` are hand-maintained in two
-separate places. This exact kind of drift has now been caught and fixed three times in this
-project: README claiming *"all files are always uploaded"* after the skip-logic changed;
-the config filename rename touching both files independently; and, while writing tests for
-item 5, the `sync push`/`sync pull` `--help` docstrings in `cli.py` were found to still
-describe the pre-fix "still uploaded (no diffing)" behaviour even after the README had
-already been corrected. Now that `tests/test_cli.py` exists, add a test that runs
-`ea-scripts <cmd> --help` and asserts key behavioural phrases appear, or at minimum document
-in a `CONTRIBUTING.md` that both places must be updated together.
+### 6. ~~Documentation drift has no automated guard~~ — DONE
+**Status: implemented.** [tests/test_help_docs.py](tests/test_help_docs.py) cross-checks a
+set of canonical, behaviour-defining phrases (`inserted`/`updated`/`skipped` for `sync
+push`, `created`/`overwritten`/`skipped` for `sync pull`, `created automatically` for
+`script push`'s group auto-creation, and the config-file-required wording on the root
+`--help`) against **both** `--help` output and the corresponding `README.md` section. If
+either side is edited without the other, the relevant test fails.
+
+This exact kind of drift had already been caught and fixed manually three times in this
+project before the guard existed: README claiming *"all files are always uploaded"* after
+the skip-logic changed; the config filename rename touching both files independently; and
+the `sync push`/`sync pull` `--help` docstrings still describing the pre-fix "still
+uploaded (no diffing)" behaviour after the README had already been corrected.
+
+**Second bug found and fixed while writing this guard:** `ea-scripts sync push --help` (and
+every other subcommand's `--help`) used to fail with `Config file not found` even though
+`--help` never touches the database. The config-existence check ran eagerly in the root
+group's callback, which Click always invokes *before* resolving a subcommand's own `--help`
+flag -- so `--help` on any subcommand short-circuited the root's `--version`/`--help`
+handling but not this custom check. Fixed by moving the check out of `cli()` and into
+`AppContext.db`/`AppContext.local_db` (`ea_scripts/cli.py`) so it only fires when a command
+actually tries to touch the database. Covered by
+`test_subcommand_help_works_without_config_file` (parametrized over 6 subcommands) in
+`tests/test_cli.py`, plus two more tests in `test_help_docs.py`.
 
 ### 7. No CI / lint / type-check pipeline
 No `.github/workflows/`, `tox.ini`, or `pre-commit` config. The codebase already uses modern
@@ -181,14 +195,13 @@ starts being run unattended (e.g. a scheduled task per project folder).
 
 ## Suggested next steps
 
-1. ~~Items 1–5 (config-required check, config rename, dead-code cleanup, git init, test
-   suite)~~ — **done. P0 is closed.**
-2. **Next up (P1)**: pick any of items 6–8 — they're independent of each other:
-   - Item 6 (doc-drift guard) is the cheapest and has now caused three separate manual
-     fixes; a `test_cli.py` addition asserting on `--help` text would close it quickly.
+1. ~~Items 1–6 (config-required check, config rename, dead-code cleanup, git init, test
+   suite, doc-drift guard)~~ — **done. P0 is closed; P1 is half done.**
+2. **Next up (P1)**: pick either remaining item — they're independent of each other:
    - Item 7 (CI) formalizes what's already possible locally (`pytest`, and `ruff`/`mypy`
      once added) so it runs automatically on push.
    - Item 8 (connection cleanup) is a small, self-contained fix in `cli.py`'s `main()`.
-3. Remember to `git add tests/ ea_scripts/cli.py pyproject.toml IMPROVEMENTS.md` and commit
-   the test suite + the `script push` bugfix it uncovered — this hasn't been committed yet.
+3. Remember to commit the doc-drift guard + the eager-config-check bugfix it uncovered
+   (`ea_scripts/cli.py`, `tests/test_help_docs.py`, `tests/test_cli.py`,
+   `IMPROVEMENTS.md`) — not committed yet as of this update.
 4. P2 items are opportunistic; no urgency to schedule them explicitly.

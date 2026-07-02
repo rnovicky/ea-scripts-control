@@ -24,14 +24,26 @@ class AppContext:
     """Holds lazy-initialised DB connections and config values."""
 
     def __init__(self, config_path: str):
+        self.config_path = config_path
+        self.config_exists = Path(config_path).is_file()
         self.config = configparser.ConfigParser()
         self.config.read(config_path)
         self._db: Database | None = None
         self._local_db: LocalDB | None = None
 
+    def _require_config(self) -> None:
+        if not self.config_exists:
+            raise click.ClickException(
+                f"Config file '{self.config_path}' not found. "
+                "Copy ea-scripts-config_example.ini to ea-scripts-config.ini in this folder "
+                "(or pass --config / set EA_SCRIPTS_CONFIG) and fill in your database "
+                "settings before running any command."
+            )
+
     @property
     def db(self) -> Database:
         if self._db is None:
+            self._require_config()
             m = self.config['mariadb'] if 'mariadb' in self.config else {}
             self._db = Database(
                 host=m.get('host', 'localhost'),
@@ -45,6 +57,7 @@ class AppContext:
     @property
     def local_db(self) -> LocalDB:
         if self._local_db is None:
+            self._require_config()
             path = self.config.get('paths', 'local_db', fallback='ea_sync.db')
             self._local_db = LocalDB(path)
         return self._local_db
@@ -109,8 +122,8 @@ def cli(ctx: click.Context, config_path: str):
     \b
     Configuration is read from ea-scripts-config.ini in the current directory (override
     with --config). Each working folder is expected to have its own
-    ea-scripts-config.ini pointing at the database for that project -- the command
-    refuses to run if the file is missing.
+    ea-scripts-config.ini pointing at the database for that project -- any
+    command that touches the database refuses to run if the file is missing.
 
     \b
     ea-scripts-config.ini format:
@@ -130,13 +143,6 @@ def cli(ctx: click.Context, config_path: str):
         0  Success (or 'sync status' with everything in-sync).
         1  Error, or 'sync status' found out-of-sync scripts.
     """
-    if not Path(config_path).is_file():
-        raise click.ClickException(
-            f"Config file '{config_path}' not found. "
-            "Copy ea-scripts-config_example.ini to ea-scripts-config.ini in this folder (or pass "
-            "--config / set EA_SCRIPTS_CONFIG) and fill in your database "
-            "settings before running any command."
-        )
     ctx.ensure_object(dict)
     ctx.obj = AppContext(config_path)
 
