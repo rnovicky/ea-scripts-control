@@ -21,7 +21,6 @@ from ea_scripts.db import (
     _parse_script_notes,
 )
 
-
 # ── Notes XML helpers ────────────────────────────────────────────────────────
 
 def test_build_group_notes():

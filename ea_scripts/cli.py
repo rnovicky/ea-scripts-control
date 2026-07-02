@@ -6,17 +6,16 @@ Command hierarchy:
     ea-scripts script list | push | pull | delete
     ea-scripts sync   status | push | pull
 """
-import sys
 import configparser
+import sys
 from pathlib import Path
 
 import click
 
 from .db import Database
 from .local_db import LocalDB
-from .models import LANG_MAP, EXT_MAP
-from .sync import sync_status, sync_push, sync_pull, normalize_line_endings
-
+from .models import EXT_MAP, LANG_MAP
+from .sync import normalize_line_endings, sync_pull, sync_push, sync_status
 
 # ── Application context ────────────────────────────────────────────────────────
 
@@ -64,6 +63,13 @@ class AppContext:
 
     def default_scripts_dir(self) -> str:
         return self.config.get('paths', 'scripts_dir', fallback='./scripts')
+
+    def close(self) -> None:
+        """Close any DB connections that were actually opened."""
+        if self._db is not None:
+            self._db.close()
+        if self._local_db is not None:
+            self._local_db.close()
 
 
 pass_ctx = click.make_pass_decorator(AppContext)
@@ -145,6 +151,7 @@ def cli(ctx: click.Context, config_path: str):
     """
     ctx.ensure_object(dict)
     ctx.obj = AppContext(config_path)
+    ctx.call_on_close(ctx.obj.close)
 
 
 # ── group commands ─────────────────────────────────────────────────────────────
@@ -531,10 +538,10 @@ def sync_status_cmd(ctx: AppContext, directory: str | None):
         'db-only':    'magenta',
     }
     out_of_sync = False
-    for e in entries:
-        label = click.style(f"[{e.status:<11}]", fg=colors.get(e.status, 'white'))
-        click.echo(f"{label}  {e.group_name} / {e.script_name}")
-        if e.status != 'in-sync':
+    for entry in entries:
+        label = click.style(f"[{entry.status:<11}]", fg=colors.get(entry.status or '', 'white'))
+        click.echo(f"{label}  {entry.group_name} / {entry.script_name}")
+        if entry.status != 'in-sync':
             out_of_sync = True
 
     if out_of_sync:

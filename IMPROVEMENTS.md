@@ -144,27 +144,56 @@ actually tries to touch the database. Covered by
 `test_subcommand_help_works_without_config_file` (parametrized over 6 subcommands) in
 `tests/test_cli.py`, plus two more tests in `test_help_docs.py`.
 
-### 7. No CI / lint / type-check pipeline
-No `.github/workflows/`, `tox.ini`, or `pre-commit` config. The codebase already uses modern
-type hints (`str | None`, `tuple[str, str, str]`), so this is low-effort once item 4 (git)
-and item 5 (tests) exist:
-- `ruff` for lint + import sorting — would have caught the unused `Optional` import
-  automatically instead of requiring a manual pass.
-- `mypy` for type checking.
-- A GitHub Actions (or equivalent) workflow running `pytest`, `ruff check`, `mypy` on push.
+### 7. ~~No CI / lint / type-check pipeline~~ — DONE
+**Status: implemented.**
+- `ruff` and `mypy` added as `dev` extras in [pyproject.toml](pyproject.toml), with
+  `[tool.ruff]` (`line-length = 145` — chosen to fit the existing readable
+  multi-`click.style()` f-strings rather than reflowing them; `select = ["E", "F", "I",
+  "UP"]`) and `[tool.mypy]` config sections.
+- Running `ruff check --fix` surfaced real (harmless) issues: unsorted/unformatted import
+  blocks in `cli.py`, `db.py`, `sync.py`, and several test files, plus an unused `sqlite3`
+  import left over in `tests/conftest.py`. All auto-fixed.
+- Running `mypy` surfaced one genuine naming footgun: `sync_status_cmd` in
+  [cli.py](ea_scripts/cli.py) reused the loop variable name `e` for `for e in entries`,
+  shadowing the `except Exception as e` binding a few lines above in the same function
+  (Python deletes `e` at the end of an `except` block, so mypy correctly flagged the
+  re-read as suspicious even though it happened to work at runtime). Renamed the loop
+  variable to `entry` for clarity. Also fixed a real `Optional[str]` vs `str` mismatch:
+  `colors.get(entry.status, 'white')` could pass `None` as the dict key since
+  `SyncEntry.status` is typed `Optional[str]`; changed to `colors.get(entry.status or ''
+  , 'white')`.
+- `.github/workflows/ci.yml` runs `ruff check`, `mypy`, and `pytest` on every push/PR
+  against Python 3.10 and 3.12.
+- README gained a **Development** section documenting `pip install -e ".[dev]"` and the
+  three check commands.
 
-### 8. DB connections are never closed
-`AppContext.db` and `AppContext.local_db` ([cli.py](ea_scripts/cli.py)) lazily open a
-`pymysql` connection and a `sqlite3` connection, but nothing calls `.close()` on either —
-not even on error paths (both `close()` methods exist and were intentionally kept during
-cleanup, they're just not wired up). Harmless for a short CLI invocation today, but:
-- On Windows, a lingering SQLite handle can briefly lock `ea_sync.db`, which can bite a
-  script that chains multiple `ea-scripts` calls back-to-back.
-- If this is ever wrapped in a long-running process instead of a fresh subprocess per call,
-  it becomes a real leak.
+Verified locally: `ruff check ea_scripts tests` → all checks passed; `mypy` → no issues in
+6 source files; `pytest` → 100 passed. The CI workflow itself only runs once this repo has
+a GitHub remote to push to — the config is in place and correct, but hasn't executed on
+GitHub's infrastructure yet.
 
-**Fix:** wrap the `cli()` invocation in `main()` with `try/finally` that closes both
-connections if created, or make `AppContext` a context manager.
+### 8. ~~DB connections are never closed~~ — DONE
+**Status: implemented.** `AppContext.close()` ([cli.py](ea_scripts/cli.py)) closes `_db`
+and `_local_db` only if they were actually constructed (lazy — a command that never
+touches the DB, like `--help`, never opens a connection in the first place). The root `cli()`
+callback registers it via `ctx.call_on_close(ctx.obj.close)`, which Click guarantees to run
+when the command context tears down — including on `ClickException` / error paths, not just
+the success path.
+
+Covered by three new tests in `tests/test_cli.py`:
+- `test_db_and_local_db_are_closed_after_a_successful_command` — asserts `.close()` was
+  called on a successful command, and that `local_db` (never touched by `group list`) was
+  never even constructed.
+- `test_db_is_closed_even_when_command_errors` — asserts cleanup still runs when the
+  command raises.
+- `test_db_never_opened_is_never_closed` — asserts `Database()` is never constructed for
+  `--help`.
+
+Writing these tests required adding a `close()` no-op to `FakeDatabase` in
+`tests/conftest.py` — its absence caused 17 unrelated-looking test failures
+(`AttributeError: 'FakeDatabase' object has no attribute 'close'`) the moment
+`ctx.call_on_close` started firing, which is itself a good sign the wiring is real and
+exercised by nearly every CLI test, not just the three written specifically for it.
 
 ---
 
@@ -195,13 +224,18 @@ starts being run unattended (e.g. a scheduled task per project folder).
 
 ## Suggested next steps
 
-1. ~~Items 1–6 (config-required check, config rename, dead-code cleanup, git init, test
-   suite, doc-drift guard)~~ — **done. P0 is closed; P1 is half done.**
-2. **Next up (P1)**: pick either remaining item — they're independent of each other:
-   - Item 7 (CI) formalizes what's already possible locally (`pytest`, and `ruff`/`mypy`
-     once added) so it runs automatically on push.
-   - Item 8 (connection cleanup) is a small, self-contained fix in `cli.py`'s `main()`.
-3. Remember to commit the doc-drift guard + the eager-config-check bugfix it uncovered
-   (`ea_scripts/cli.py`, `tests/test_help_docs.py`, `tests/test_cli.py`,
-   `IMPROVEMENTS.md`) — not committed yet as of this update.
-4. P2 items are opportunistic; no urgency to schedule them explicitly.
+1. ~~Items 1–8 (config-required check, config rename, dead-code cleanup, git init, test
+   suite, doc-drift guard, CI/lint/type-check pipeline, connection cleanup)~~ — **done. P0
+   and P1 are both fully closed.**
+2. Remember to commit the CI pipeline + connection-cleanup work (`.github/workflows/ci.yml`,
+   `ea_scripts/cli.py`, `pyproject.toml`, `README.md`, `IMPROVEMENTS.md`, and the touched
+   `tests/*.py` files) — not committed yet as of this update.
+3. Nothing left is blocking or "should do soon" — remaining work is P2, opportunistic:
+   - Item 9: `push_script` has no transaction/locking guard.
+   - Item 10: version number duplicated between `pyproject.toml` and `cli.py`.
+   - Item 11: no `LICENSE` file.
+   - Item 12: no logging/verbosity controls.
+   None of these need to be scheduled explicitly; pick any up whenever it's convenient.
+4. Once this repo gets a GitHub remote, push it so `.github/workflows/ci.yml` actually runs
+   — the config is correct and verified locally, but hasn't executed on GitHub's
+   infrastructure yet.

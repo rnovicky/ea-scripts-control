@@ -6,13 +6,11 @@ so callers can convert them to user-facing messages as appropriate.
 """
 import uuid
 import xml.etree.ElementTree as ET
-from typing import Optional
 
 import pymysql
 import pymysql.cursors
 
 from .models import CATEGORY_GROUP, CATEGORY_SCRIPT, Group, Script
-
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
 
@@ -92,7 +90,7 @@ class Database:
             )
             return {row[0]: row[1] for row in cur.fetchall()}
 
-    def get_group(self, name: str) -> Optional[Group]:
+    def get_group(self, name: str) -> Group | None:
         """Return the group with the given name, or None."""
         with self.conn.cursor() as cur:
             cur.execute(
@@ -180,8 +178,8 @@ class Database:
     def _rows_to_scripts(
         self,
         rows,
-        group_uuid: Optional[str] = None,
-        group_name_map: Optional[dict[str, str]] = None,
+        group_uuid: str | None = None,
+        group_name_map: dict[str, str] | None = None,
     ) -> list[Script]:
         result = []
         for uid, g_uuid, notes, content in rows:
@@ -200,7 +198,7 @@ class Database:
             ))
         return result
 
-    def list_scripts(self, group_name: Optional[str] = None) -> list[Script]:
+    def list_scripts(self, group_name: str | None = None) -> list[Script]:
         """
         Return scripts sorted by (group_name, script_name).
         Optionally filter to a single group.
@@ -232,7 +230,7 @@ class Database:
         scripts = self._rows_to_scripts(rows, group_name_map=groups)
         return sorted(scripts, key=lambda s: (s.group_name, s.name))
 
-    def get_script(self, group_name: str, script_name: str) -> Optional[Script]:
+    def get_script(self, group_name: str, script_name: str) -> Script | None:
         """
         Return a single script by group name + script name, or None.
         We load all scripts for the group and match in Python to avoid

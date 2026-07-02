@@ -30,7 +30,8 @@ pushed to the database (or pulled back) individually or in bulk.
 8. [Database Structure](#database-structure)
 9. [Supported Languages](#supported-languages)
 10. [Exit Codes](#exit-codes)
-11. [Troubleshooting](#troubleshooting)
+11. [Development](#development)
+12. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -641,6 +642,21 @@ making it suitable for use in CI/CD pipelines:
 ```bash
 ea-scripts sync status ./scripts || echo "Scripts are out of sync!"
 ```
+
+---
+
+## Development
+
+```bash
+pip install -e ".[dev]"   # installs click, PyMySQL, pytest, ruff, mypy
+pytest                    # 100 tests, no real MariaDB required
+ruff check ea_scripts tests
+mypy
+```
+
+All three run automatically on every push/PR via GitHub Actions
+(`.github/workflows/ci.yml`). None of the tests touch a real database --
+`ea_scripts.db.Database` is replaced with fakes/mocks throughout.
 
 ---
 

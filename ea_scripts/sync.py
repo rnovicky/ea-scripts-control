@@ -18,8 +18,7 @@ from pathlib import Path
 
 from .db import Database
 from .local_db import LocalDB
-from .models import LANG_MAP, EXT_MAP, SyncEntry
-
+from .models import EXT_MAP, LANG_MAP, SyncEntry
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 

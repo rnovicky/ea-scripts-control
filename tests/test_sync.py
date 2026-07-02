@@ -2,15 +2,14 @@
 from pathlib import Path
 
 from ea_scripts.sync import (
-    scan_directory,
     checksum,
     normalize_line_endings,
-    sync_status,
-    sync_push,
+    scan_directory,
     sync_pull,
+    sync_push,
+    sync_status,
 )
 from tests.conftest import write_script
-
 
 # ── normalize_line_endings / checksum ───────────────────────────────────────
 

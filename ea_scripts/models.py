@@ -2,7 +2,6 @@
 Shared data models and constants.
 """
 from dataclasses import dataclass
-from typing import Optional
 
 # Fixed ScriptCategory GUIDs used by Sparx EA to distinguish record types.
 CATEGORY_GROUP  = '3955A83E-9E54-4810-8053-FACC68CD4782'
@@ -39,8 +38,8 @@ class Script:
 class SyncEntry:
     group_name:     str
     script_name:    str
-    file_path:      Optional[str] = None
-    db_checksum:    Optional[str] = None    # SHA-256 of DB content at last sync
-    local_checksum: Optional[str] = None   # SHA-256 of file content at last sync
-    last_synced:    Optional[str] = None   # ISO-8601 timestamp
-    status:         Optional[str] = None   # computed by sync.py, never stored
+    file_path:      str | None = None
+    db_checksum:    str | None = None    # SHA-256 of DB content at last sync
+    local_checksum: str | None = None   # SHA-256 of file content at last sync
+    last_synced:    str | None = None   # ISO-8601 timestamp
+    status:         str | None = None   # computed by sync.py, never stored

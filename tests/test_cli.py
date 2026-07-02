@@ -8,6 +8,7 @@ a tmp_path file. Each test writes its own minimal config file since the CLI
 now refuses to run without one.
 """
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
@@ -303,3 +304,58 @@ def test_sync_pull_nothing_in_db(runner, cli_env, tmp_path):
 
     assert result.exit_code == 0
     assert 'No scripts found in the database.' in result.output
+
+
+# ── connection cleanup ───────────────────────────────────────────────────────
+# AppContext used to never close its Database/LocalDB connections. cli() now
+# registers AppContext.close() via ctx.call_on_close(), so both get closed
+# when the command finishes -- verified here with MagicMock spies rather than
+# FakeDatabase/LocalDB, since we need to assert .close() was actually called.
+
+def test_db_and_local_db_are_closed_after_a_successful_command(runner, tmp_path, monkeypatch):
+    config_path = tmp_path / "ea-scripts-config.ini"
+    config_path.write_text("[mariadb]\nhost = x\n", encoding='utf-8')
+
+    mock_db = MagicMock()
+    mock_db.list_groups.return_value = []
+    mock_db.count_scripts_per_group.return_value = {}
+    mock_local_db = MagicMock()
+    monkeypatch.setattr('ea_scripts.cli.Database', lambda **kwargs: mock_db)
+    monkeypatch.setattr('ea_scripts.cli.LocalDB', lambda path: mock_local_db)
+
+    result = runner.invoke(cli, ['--config', str(config_path), 'group', 'list'])
+
+    assert result.exit_code == 0
+    mock_db.close.assert_called_once()
+    # 'group list' never touches local_db, so it must never even be constructed/closed.
+    mock_local_db.close.assert_not_called()
+
+
+def test_db_is_closed_even_when_command_errors(runner, tmp_path, monkeypatch):
+    config_path = tmp_path / "ea-scripts-config.ini"
+    config_path.write_text("[mariadb]\nhost = x\n", encoding='utf-8')
+
+    mock_db = MagicMock()
+    mock_db.create_group.side_effect = ValueError("Group 'X' already exists.")
+    monkeypatch.setattr('ea_scripts.cli.Database', lambda **kwargs: mock_db)
+    monkeypatch.setattr('ea_scripts.cli.LocalDB', lambda path: MagicMock())
+
+    result = runner.invoke(cli, ['--config', str(config_path), 'group', 'create', 'X'])
+
+    assert result.exit_code != 0
+    mock_db.close.assert_called_once()
+
+
+def test_db_never_opened_is_never_closed(runner, tmp_path, monkeypatch):
+    """--help never touches ctx.db, so Database() must never even be constructed."""
+    config_path = tmp_path / "ea-scripts-config.ini"
+    config_path.write_text("[mariadb]\nhost = x\n", encoding='utf-8')
+
+    database_ctor = MagicMock()
+    monkeypatch.setattr('ea_scripts.cli.Database', database_ctor)
+    monkeypatch.setattr('ea_scripts.cli.LocalDB', MagicMock())
+
+    result = runner.invoke(cli, ['--config', str(config_path), 'group', 'list', '--help'])
+
+    assert result.exit_code == 0
+    database_ctor.assert_not_called()

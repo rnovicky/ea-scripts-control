@@ -7,7 +7,6 @@ tested without a real MariaDB connection. ea_scripts/db.py itself is tested
 separately in test_db.py against a mocked pymysql connection, so the SQL
 layer and this fake are verified independently of each other.
 """
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -112,6 +111,9 @@ class FakeDatabase:
         if key not in self._scripts:
             raise ValueError(f"Script '{script_name}' not found in group '{group_name}'.")
         del self._scripts[key]
+
+    def close(self):
+        """No-op: matches Database.close() so AppContext.close() can call it unconditionally."""
 
 
 @pytest.fixture
