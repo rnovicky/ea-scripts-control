@@ -12,5 +12,13 @@ dependencies = [
     "PyMySQL>=1.1",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
 [project.scripts]
 ea-scripts = "ea_scripts.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

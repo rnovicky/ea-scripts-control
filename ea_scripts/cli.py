@@ -365,7 +365,10 @@ def script_push(ctx: AppContext, group: str, file: Path):
     content     = file.read_text(encoding='utf-8')
 
     try:
-        existing = ctx.db.get_script(group, script_name)
+        # get_script() raises if GROUP doesn't exist yet, but push_script()
+        # auto-creates it -- so only check for an existing script when the
+        # group is already there.
+        existing = ctx.db.get_script(group, script_name) if ctx.db.get_group(group) else None
         ctx.db.push_script(group, script_name, lang, content)
     except Exception as e:
         _db_error(e)
@@ -550,7 +553,7 @@ def sync_push_cmd(ctx: AppContext, directory: str | None, dry_run: bool):
     Behaviour per script:
         * New script (local-only)  ->  inserted into the database.
         * Changed script (modified) ->  DB content updated from the file.
-        * Unchanged script (in-sync) ->  still uploaded (no diffing for push).
+        * Unchanged script (in-sync) ->  skipped.
         * DB-only script            ->  left untouched (use 'script delete').
 
     Groups are created automatically when a folder has no matching DB group.
@@ -606,9 +609,10 @@ def sync_pull_cmd(ctx: AppContext, directory: str | None, dry_run: bool):
 
     \b
     Behaviour per script:
-        * DB script with no local file  ->  file created.
-        * DB script with existing file  ->  file overwritten.
-        * Local-only file               ->  left untouched (use 'script delete').
+        * DB script with no local file (db-only)        ->  file created.
+        * DB script with existing file, content differs  ->  file overwritten.
+        * DB script with existing file, content identical -> skipped.
+        * Local-only file                               ->  left untouched (use 'script delete').
 
     The sync state (checksums + timestamp) is recorded in the local SQLite DB
     after every successful pull so that subsequent 'sync status' is accurate.

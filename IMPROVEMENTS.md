@@ -82,27 +82,38 @@ must **never** be committed, in this folder or any other install location.
 - After the initial commit, double check with `git ls-files` that neither
   `ea-scripts-config.ini` nor anything under `_archive/` was picked up.
 
-### 5. Zero automated tests
-No test suite exists (`find . -iname "*test*"` only turns up an unrelated sample script
-under `_archive/`, which is gitignored per item 4). For a tool that writes directly to a
-production MariaDB database via `sync push` / `group delete --cascade`, this is the largest
-real risk before calling it production-ready.
+### 5. ~~Zero automated tests~~ — DONE
+**Status: implemented.** 82 tests in [tests/](tests/), all passing, no real MariaDB needed:
 
-**Minimum coverage, using `pytest` + `unittest.mock` (no real DB needed):**
-
-| Area | What to test |
+| File | Covers |
 |---|---|
-| `ea_scripts/sync.py` | `scan_directory` — group/file discovery, non-script files and non-directory top-level entries ignored |
-| | `checksum` / `normalize_line_endings` — CRLF/LF handling |
-| | `sync_status` — all four outcomes (`in-sync`, `modified`, `local-only`, `db-only`) |
-| | `sync_push` / `sync_pull` — unchanged scripts are **skipped**, not re-uploaded/re-downloaded (this exact bug was fixed earlier in this project); `--dry-run` performs no writes |
-| `ea_scripts/db.py` | `_build_script_notes` / `_parse_script_notes` — XML round-trip, incl. names with `&`, `<`, `>`, quotes |
-| | `push_script` — insert vs. update branch, auto-create-group behaviour |
-| | Error paths — `ValueError` on missing group/script for rename/delete/get |
-| `ea_scripts/cli.py` | `click.testing.CliRunner` with a mocked `AppContext` — missing-config-file exit code, `sync status` exit code (1 when anything is out-of-sync), `--dry-run` flags, colored output doesn't crash under `NO_COLOR`/non-tty |
+| `tests/test_sync.py` | `scan_directory`, `checksum`/`normalize_line_endings`, all four `sync_status` outcomes, `sync_push`/`sync_pull` skip-logic (in-sync scripts are not re-uploaded/re-downloaded) and `--dry-run` |
+| `tests/test_db.py` | `_build_script_notes`/`_parse_script_notes` XML round-trip (incl. `&`, `<`, `>`, quotes), plus the full `Database` CRUD surface against a hand-written fake SQL layer (`FakeCursor`/`FakeConnection`) that understands db.py's fixed query set |
+| `tests/test_local_db.py` | `LocalDB.upsert` insert/replace semantics, schema idempotency across reconnects |
+| `tests/test_cli.py` | `click.testing.CliRunner` against every command, with `ea_scripts.cli.Database`/`LocalDB` monkeypatched to an in-memory `FakeDatabase` (`tests/conftest.py`) — exit codes, `--dry-run`, missing-config-file handling, `--help`/`--version` bypass the config check |
 
-A `tests/` directory with a `conftest.py` providing a `tmp_path`-based scripts folder and a
-`Mock(spec=Database)` covers this without touching MariaDB.
+`tests/conftest.py` holds `FakeDatabase`, an independent in-memory reimplementation of the
+`Database` public contract, used by `test_sync.py` and `test_cli.py`. `test_db.py` tests the
+real `Database` class separately against a fake `pymysql` connection, so the SQL layer and
+the fake aren't validated against each other.
+
+**Bug found and fixed while writing these tests:** `script push` to a **brand-new group**
+used to crash with `Group 'X' not found`. [cli.py](ea_scripts/cli.py)'s `script_push`
+command called `db.get_script(group, name)` to decide insert-vs-update *before* calling
+`db.push_script(...)` — but `get_script()` raises `ValueError` when the group doesn't exist
+yet, even though `push_script()` (called right after) auto-creates it. This directly
+contradicted the documented behaviour ("If GROUP does not exist, it is created
+automatically") and the `--help` text. Fixed by only checking for an existing script when
+`get_group()` confirms the group is already there; covered by
+`test_script_push_to_brand_new_group_does_not_crash` in `tests/test_cli.py`.
+
+Run the suite with:
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+Run `pytest -q` before every commit that touches `ea_scripts/`.
 
 ---
 
@@ -110,12 +121,14 @@ A `tests/` directory with a `conftest.py` providing a `tmp_path`-based scripts f
 
 ### 6. Documentation drift has no automated guard
 The `--help` text (in `cli.py` docstrings) and `README.md` are hand-maintained in two
-separate places. This exact kind of drift was already caught and fixed twice this project
-(README claiming *"all files are always uploaded"* after the underlying skip-logic had
-already changed; and the config filename rename touching both files independently). Once
-item 5 lands, add a test that runs `ea-scripts <cmd> --help` and asserts key behavioural
-phrases appear, or at minimum document in a `CONTRIBUTING.md` that both places must be
-updated together.
+separate places. This exact kind of drift has now been caught and fixed three times in this
+project: README claiming *"all files are always uploaded"* after the skip-logic changed;
+the config filename rename touching both files independently; and, while writing tests for
+item 5, the `sync push`/`sync pull` `--help` docstrings in `cli.py` were found to still
+describe the pre-fix "still uploaded (no diffing)" behaviour even after the README had
+already been corrected. Now that `tests/test_cli.py` exists, add a test that runs
+`ea-scripts <cmd> --help` and asserts key behavioural phrases appear, or at minimum document
+in a `CONTRIBUTING.md` that both places must be updated together.
 
 ### 7. No CI / lint / type-check pipeline
 No `.github/workflows/`, `tox.ini`, or `pre-commit` config. The codebase already uses modern
@@ -168,13 +181,14 @@ starts being run unattended (e.g. a scheduled task per project folder).
 
 ## Suggested next steps
 
-1. ~~Items 1–3 (config-required check, config rename, dead-code cleanup)~~ — **done this
-   session.**
-2. **Item 4 next**: write `.gitignore`, then `git init` and make the first commit. Verify
-   with `git ls-files` that `ea-scripts-config.ini` and `_archive/` never entered history.
-3. **Item 5**: stand up `tests/` per the coverage table above — this is what actually
-   justifies calling the tool "production ready," given it writes straight to a live
-   database.
-4. Once P0 is closed: P1 items (doc-drift guard, CI, connection cleanup) can be picked up in
-   any order — they're independent of each other.
-5. P2 items are opportunistic; no urgency to schedule them explicitly.
+1. ~~Items 1–5 (config-required check, config rename, dead-code cleanup, git init, test
+   suite)~~ — **done. P0 is closed.**
+2. **Next up (P1)**: pick any of items 6–8 — they're independent of each other:
+   - Item 6 (doc-drift guard) is the cheapest and has now caused three separate manual
+     fixes; a `test_cli.py` addition asserting on `--help` text would close it quickly.
+   - Item 7 (CI) formalizes what's already possible locally (`pytest`, and `ruff`/`mypy`
+     once added) so it runs automatically on push.
+   - Item 8 (connection cleanup) is a small, self-contained fix in `cli.py`'s `main()`.
+3. Remember to `git add tests/ ea_scripts/cli.py pyproject.toml IMPROVEMENTS.md` and commit
+   the test suite + the `script push` bugfix it uncovered — this hasn't been committed yet.
+4. P2 items are opportunistic; no urgency to schedule them explicitly.
